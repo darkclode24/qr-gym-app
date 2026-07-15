@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
+import { getPrice } from "@/lib/pricing";
 
 type RouteParams = {
   params: Promise<{ id: string }>;
@@ -36,13 +37,44 @@ export const POST = auth(async (req, ctx) => {
       validUntil.setDate(validUntil.getDate() + 30);
     }
 
-    const updatedMember = await prisma.member.update({
-      where: { id },
-      data: {
-        status: "APPROVED",
-        validFrom: now,
-        validUntil: validUntil,
-      },
+    const amount = getPrice(member.userType, member.membershipType);
+
+    const { updatedMember } = await prisma.$transaction(async (tx) => {
+      const updated = await tx.member.update({
+        where: { id },
+        data: {
+          status: "APPROVED",
+          validFrom: now,
+          validUntil: validUntil,
+        },
+      });
+
+      const payment = await tx.payment.create({
+        data: {
+          memberId: id,
+          amount: amount,
+          paymentMethod: "CASH",
+          notes: "Pendaftaran disetujui (Sistem)",
+          paidAt: now,
+          createdAt: now,
+        },
+      });
+
+      await tx.membershipRenewal.create({
+        data: {
+          memberId: id,
+          paymentId: payment.id,
+          previousValidFrom: null,
+          previousValidUntil: null,
+          newValidFrom: now,
+          newValidUntil: validUntil,
+          membershipType: member.membershipType,
+          renewalType: "INITIAL",
+          createdAt: now,
+        },
+      });
+
+      return { updatedMember: updated };
     });
 
     return NextResponse.json({

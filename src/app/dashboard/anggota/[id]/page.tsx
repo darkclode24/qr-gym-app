@@ -4,11 +4,37 @@ import React, { useEffect, useState, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import GymCard from "@/components/GymCard";
+import { getPrice, formatRupiah } from "@/lib/pricing";
 
 
 interface CheckInLog {
   id: string;
   checkedAt: string;
+}
+
+interface PaymentLog {
+  id: string;
+  amount: number;
+  paymentMethod: string;
+  notes: string | null;
+  paidAt: string;
+  renewal: {
+    newValidFrom: string;
+    newValidUntil: string;
+    membershipType: string;
+    renewalType: string;
+  } | null;
+}
+
+interface RenewalLog {
+  id: string;
+  previousValidFrom: string | null;
+  previousValidUntil: string | null;
+  newValidFrom: string;
+  newValidUntil: string;
+  membershipType: string;
+  renewalType: string;
+  createdAt: string;
 }
 
 interface MemberDetail {
@@ -26,6 +52,8 @@ interface MemberDetail {
   isExpired: boolean;
   createdAt: string;
   checkIns: CheckInLog[];
+  payments: PaymentLog[];
+  renewals: RenewalLog[];
 }
 
 export default function MemberDetailPage() {
@@ -51,9 +79,20 @@ export default function MemberDetailPage() {
   // Renewal states
   const [renewType, setRenewType] = useState<"DAILY" | "MONTHLY" | "CUSTOM">("DAILY");
   const [customMonths, setCustomMonths] = useState<string>("1");
+  const [renewNotes, setRenewNotes] = useState("");
+  const [approveNotes, setApproveNotes] = useState("");
 
   const [errorMsg, setErrorMsg] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
+
+  const getRenewPrice = () => {
+    if (!member) return 0;
+    if (renewType === "CUSTOM") {
+      const months = parseInt(customMonths, 10) || 0;
+      return months * getPrice(member.userType, "MONTHLY");
+    }
+    return getPrice(member.userType, renewType);
+  };
 
   const fetchMemberDetail = async () => {
     try {
@@ -87,11 +126,16 @@ export default function MemberDetailPage() {
     setSuccessMsg("");
     setLoading(true);
     try {
-      const res = await fetch(`/api/members/${id}/approve`, { method: "POST" });
+      const res = await fetch(`/api/members/${id}/approve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ notes: approveNotes || undefined }),
+      });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Gagal menyetujui.");
       
       setSuccessMsg("Keanggotaan berhasil disetujui!");
+      setApproveNotes("");
       fetchMemberDetail();
     } catch (err: any) {
       setErrorMsg(err.message);
@@ -128,12 +172,14 @@ export default function MemberDetailPage() {
         body: JSON.stringify({
           membershipType: renewType,
           customMonths: renewType === "CUSTOM" ? parseInt(customMonths, 10) : undefined,
+          notes: renewNotes || undefined,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Gagal memperpanjang.");
       
       setSuccessMsg("Keanggotaan berhasil diperpanjang!");
+      setRenewNotes("");
       fetchMemberDetail();
     } catch (err: any) {
       setErrorMsg(err.message);
@@ -302,27 +348,43 @@ export default function MemberDetailPage() {
                 
                 {/* Pending Actions bar */}
                 {member.status === "PENDING" && (
-                  <div className="w-full mt-6 p-4 bg-amber-500/5 border border-amber-500/20 rounded-2xl flex flex-col sm:flex-row gap-4 items-center justify-between">
-                    <div className="text-center sm:text-left">
-                      <h4 className="text-sm font-extrabold text-white">Menunggu Persetujuan Pembayaran</h4>
-                      <p className="text-[10px] text-gray-400 mt-0.5 leading-relaxed">
-                        Pengguna memilih tipe membership {member.membershipType === "DAILY" ? "HARIAN" : "BULANAN"}. Harap tagih pembayaran manual sebelum menyetujui.
-                      </p>
+                  <div className="w-full mt-6 p-5 bg-amber-500/5 border border-amber-500/20 rounded-2xl space-y-4">
+                    <div className="flex flex-col sm:flex-row gap-4 items-center justify-between">
+                      <div className="text-center sm:text-left">
+                        <h4 className="text-sm font-extrabold text-white">Menunggu Persetujuan Pembayaran</h4>
+                        <p className="text-[10px] text-gray-400 mt-0.5 leading-relaxed">
+                          Pengguna memilih tipe membership {member.membershipType === "DAILY" ? "HARIAN" : "BULANAN"}. Harap tagih pembayaran manual sebelum menyetujui.
+                        </p>
+                      </div>
+                      
+                      <div className="px-4 py-2 bg-[#1f1f1f] border border-[#2b2b2b] rounded-xl text-right">
+                        <span className="text-[10px] text-gray-500 block uppercase font-bold">Total Tagihan (Cash)</span>
+                        <span className="text-[#f5b731] font-black text-sm">{formatRupiah(getPrice(member.userType, member.membershipType))}</span>
+                      </div>
                     </div>
-                    
-                    <div className="flex gap-2.5 font-bold text-xs">
-                      <button
-                        onClick={handleReject}
-                        className="px-4 py-2.5 bg-red-950/20 hover:bg-red-950/40 text-red-500 border border-red-900/30 rounded-xl transition duration-150"
-                      >
-                        Tolak
-                      </button>
-                      <button
-                        onClick={handleApprove}
-                        className="px-5 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-black rounded-xl transition duration-150"
-                      >
-                        Approve & Aktifkan
-                      </button>
+
+                    <div className="flex flex-col sm:flex-row gap-3 pt-2 border-t border-[#222]">
+                      <input
+                        type="text"
+                        placeholder="Catatan pembayaran opsional (e.g. Pembayaran tunai)"
+                        value={approveNotes}
+                        onChange={(e) => setApproveNotes(e.target.value)}
+                        className="flex-1 px-4 py-2.5 bg-[#1a1a1a] border border-[#2b2b2b] rounded-xl text-xs text-white placeholder-zinc-650 focus:outline-none focus:border-[#f5b731]"
+                      />
+                      <div className="flex gap-2 font-bold text-xs justify-end">
+                        <button
+                          onClick={handleReject}
+                          className="px-4 py-2.5 bg-red-950/20 hover:bg-red-950/40 text-red-500 border border-red-900/30 rounded-xl transition duration-150"
+                        >
+                          Tolak
+                        </button>
+                        <button
+                          onClick={handleApprove}
+                          className="px-5 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-black rounded-xl transition duration-150"
+                        >
+                          Approve & Aktifkan
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -363,6 +425,63 @@ export default function MemberDetailPage() {
                 ) : (
                   <p className="text-zinc-650 text-xs font-semibold py-8 text-center bg-[#1c1c1c]/30 rounded-2xl border border-dashed border-[#222]">
                     Belum ada riwayat kehadiran check-in.
+                  </p>
+                )}
+              </div>
+
+              {/* Payment Logs for this user */}
+              <div className="bg-[#161616] border border-[#222] rounded-3xl p-6 space-y-4">
+                <h3 className="font-extrabold text-sm tracking-wider uppercase text-gray-400">Riwayat Pembayaran & Perpanjangan</h3>
+                
+                {member.payments && member.payments.length > 0 ? (
+                  <div className="bg-[#1f1f1f] rounded-2xl overflow-hidden border border-[#2b2b2b]">
+                    <table className="w-full text-left border-collapse text-xs font-semibold">
+                      <thead>
+                        <tr className="border-b border-[#2b2b2b] bg-[#1a1a1a] text-gray-400 uppercase tracking-wider">
+                          <th className="p-4">Tanggal Bayar</th>
+                          <th className="p-4">Tipe</th>
+                          <th className="p-4">Masa Aktif</th>
+                          <th className="p-4">Nominal</th>
+                          <th className="p-4">Catatan</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#2b2b2b] text-white font-medium">
+                        {member.payments.map((p) => {
+                          const date = new Date(p.paidAt);
+                          return (
+                            <tr key={p.id}>
+                              <td className="p-4">
+                                {date.toLocaleDateString("id-ID", { day: "2-digit", month: "long", year: "numeric" })}
+                              </td>
+                              <td className="p-4 font-mono text-[10px]">
+                                {p.renewal ? (p.renewal.renewalType === "INITIAL" ? "DAFTAR BARU" : "PERPANJANGAN") : "MIGRASI"}
+                              </td>
+                              <td className="p-4 text-zinc-400 font-mono text-[10px]">
+                                {p.renewal ? (
+                                  <>
+                                    {new Date(p.renewal.newValidFrom).toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit" })}
+                                    {" - "}
+                                    {new Date(p.renewal.newValidUntil).toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit" })}
+                                  </>
+                                ) : (
+                                  "-"
+                                )}
+                              </td>
+                              <td className="p-4 text-[#f5b731] font-bold">
+                                {formatRupiah(p.amount)}
+                              </td>
+                              <td className="p-4 text-zinc-500 text-[10px]">
+                                {p.notes || "-"}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="text-zinc-650 text-xs font-semibold py-8 text-center bg-[#1c1c1c]/30 rounded-2xl border border-dashed border-[#222]">
+                    Belum ada riwayat pembayaran.
                   </p>
                 )}
               </div>
@@ -585,6 +704,24 @@ export default function MemberDetailPage() {
                     </div>
                   )}
 
+                  <div className="space-y-1.5">
+                    <label className="block text-gray-400 uppercase tracking-wider text-[10px]">
+                      Catatan Pembayaran (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Perpanjangan bulanan"
+                      value={renewNotes}
+                      onChange={(e) => setRenewNotes(e.target.value)}
+                      className="w-full px-4 py-3 bg-[#1f1f1f] border border-[#2b2b2b] rounded-xl text-xs text-white placeholder-zinc-650 focus:outline-none focus:border-[#f5b731]"
+                    />
+                  </div>
+
+                  <div className="p-4 bg-[#1f1f1f] border border-[#2b2b2b] rounded-2xl flex justify-between items-center text-xs font-bold">
+                    <span className="text-gray-400">Total Biaya (Tunai)</span>
+                    <span className="text-[#f5b731] text-sm font-black">{formatRupiah(getRenewPrice())}</span>
+                  </div>
+
                   <button
                     onClick={handleRenew}
                     disabled={renewing}
@@ -599,7 +736,7 @@ export default function MemberDetailPage() {
                         Memproses...
                       </>
                     ) : (
-                      "Perpanjang & Konfirmasi Bayar"
+                      "Konfirmasi Pembayaran & Perpanjang"
                     )}
                   </button>
                 </div>

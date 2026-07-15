@@ -57,12 +57,29 @@ export const GET = auth(async (req) => {
       },
     });
 
+    // 5. Monthly revenue
+    const startOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const endOfThisMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+    const paymentsThisMonth = await prisma.payment.aggregate({
+      where: {
+        paidAt: {
+          gte: startOfThisMonth,
+          lte: endOfThisMonth,
+        },
+      },
+      _sum: {
+        amount: true,
+      },
+    });
+    const monthlyRevenue = paymentsThisMonth._sum.amount || 0;
+
     return NextResponse.json({
       stats: {
         totalMembers,
         activeMembers,
         checkInsToday,
         expiringSoon,
+        monthlyRevenue,
       },
     });
   } catch (error) {

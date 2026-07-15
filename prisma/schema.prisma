@@ -15,20 +15,22 @@ model Admin {
 }
 
 model Member {
-  id             String        @id @default(uuid())
-  qrCode         String        @unique @default(uuid()) // UUID for QR
-  memberId       String        @unique                  // NIM/NIP or YYYY-NNNNNN
+  id             String              @id @default(uuid())
+  qrCode         String              @unique @default(uuid()) // UUID for QR
+  memberId       String              @unique                  // NIM/NIP or YYYY-NNNNNN
   name           String
-  phone          String                                 // WhatsApp-active
-  userType       String                                 // STUDENT | STAFF | PUBLIC
-  profilePicture String                                 // file path or filename
-  membershipType String                                 // DAILY | MONTHLY
-  status         String        @default("PENDING")      // PENDING | APPROVED | REJECTED
-  validFrom      DateTime?                              // set on approval
-  validUntil     DateTime?                              // calculated on approval
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  phone          String                                       // WhatsApp-active
+  userType       String                                       // STUDENT | STAFF | PUBLIC
+  profilePicture String                                       // file path or filename
+  membershipType String                                       // DAILY | MONTHLY
+  status         String              @default("PENDING")      // PENDING | APPROVED | REJECTED
+  validFrom      DateTime?                                    // set on approval
+  validUntil     DateTime?                                    // calculated on approval
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
   checkIns       CheckIn[]
+  payments       Payment[]
+  renewals       MembershipRenewal[]
 }
 
 model CheckIn {
@@ -43,3 +45,31 @@ model PublicIdCounter {
   year    Int
   counter Int    @default(0)
 }
+
+model Payment {
+  id            String             @id @default(uuid())
+  memberId      String
+  member        Member             @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  amount        Float                                     // Nominal in Rupiah (e.g. 10000)
+  paymentMethod String             @default("CASH")       // Always "CASH" for now
+  notes         String?                                   // Optional note
+  paidAt        DateTime           @default(now())
+  createdAt     DateTime           @default(now())
+  renewal       MembershipRenewal?                        // 1:1 back-relation
+}
+
+model MembershipRenewal {
+  id                 String    @id @default(uuid())
+  memberId           String
+  member             Member    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  paymentId          String?   @unique                     // Links to triggering Payment
+  payment            Payment?  @relation(fields: [paymentId], references: [id])
+  previousValidFrom  DateTime?                             // Snapshot of old dates (null for INITIAL)
+  previousValidUntil DateTime?
+  newValidFrom       DateTime                              // New period start
+  newValidUntil      DateTime                              // New period end
+  membershipType     String                                // DAILY | MONTHLY
+  renewalType        String                                // "INITIAL" | "RENEWAL"
+  createdAt          DateTime  @default(now())
+}
+

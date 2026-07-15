@@ -22,6 +22,15 @@ export const GET = auth(async (req, ctx) => {
         checkIns: {
           orderBy: { checkedAt: "desc" },
         },
+        payments: {
+          orderBy: { paidAt: "desc" },
+          include: {
+            renewal: true,
+          },
+        },
+        renewals: {
+          orderBy: { createdAt: "desc" },
+        },
       },
     });
 

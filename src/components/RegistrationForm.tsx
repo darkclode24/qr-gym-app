@@ -2,6 +2,7 @@
 
 import React, { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { getPrice, formatRupiah } from "@/lib/pricing";
 
 export default function RegistrationForm() {
   const router = useRouter();
@@ -25,12 +26,7 @@ export default function RegistrationForm() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
 
-  // Pricing configuration
-  const pricing = {
-    STUDENT: { DAILY: "Rp 10.000", MONTHLY: "Rp 100.000" },
-    STAFF: { DAILY: "Rp 15.000", MONTHLY: "Rp 150.000" },
-    PUBLIC: { DAILY: "Rp 20.000", MONTHLY: "Rp 200.000" },
-  };
+  // Pricing config is imported from @/lib/pricing
 
   // Camera integration
   const startCamera = async () => {
@@ -472,13 +468,13 @@ export default function RegistrationForm() {
                 {
                   type: "DAILY",
                   title: "HARIAN",
-                  price: pricing[userType].DAILY,
+                  price: formatRupiah(getPrice(userType, "DAILY")),
                   desc: "Akses gym sepuasnya khusus pada hari kedatangan check-in.",
                 },
                 {
                   type: "MONTHLY",
                   title: "BULANAN",
-                  price: pricing[userType].MONTHLY,
+                  price: formatRupiah(getPrice(userType, "MONTHLY")),
                   desc: "Masa aktif 30 hari penuh sejak pendaftaran disetujui.",
                 },
               ].map((item) => (
@@ -592,7 +588,7 @@ export default function RegistrationForm() {
                 </div>
                 <div className="flex justify-between border-t border-[#2b2b2b] pt-3 text-base">
                   <span className="text-white font-bold">Biaya Langganan</span>
-                  <span className="text-[#f5b731] font-black">{pricing[userType][membershipType]}</span>
+                  <span className="text-[#f5b731] font-black">{formatRupiah(getPrice(userType, membershipType))}</span>
                 </div>
               </div>
             </div>

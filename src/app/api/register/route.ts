@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { writeFile, mkdir } from "fs/promises";
 import path from "path";
 import { auth } from "@/lib/auth";
+import { getPrice } from "@/lib/pricing";
 
 export const POST = auth(async (req) => {
   if (!req.auth) {
@@ -119,19 +120,50 @@ export const POST = auth(async (req) => {
       validUntil.setDate(validUntil.getDate() + 30);
     }
 
-    // Create member record (status: APPROVED)
-    const newMember = await prisma.member.create({
-      data: {
-        name,
-        phone,
-        userType,
-        memberId,
-        membershipType,
-        profilePicture: profilePictureUrl,
-        status: "APPROVED",
-        validFrom: now,
-        validUntil: validUntil,
-      },
+    // Create member record (status: APPROVED) with Payment and MembershipRenewal
+    const amount = getPrice(userType, membershipType);
+
+    const { newMember } = await prisma.$transaction(async (tx) => {
+      const member = await tx.member.create({
+        data: {
+          name,
+          phone,
+          userType,
+          memberId,
+          membershipType,
+          profilePicture: profilePictureUrl,
+          status: "APPROVED",
+          validFrom: now,
+          validUntil: validUntil,
+        },
+      });
+
+      const payment = await tx.payment.create({
+        data: {
+          memberId: member.id,
+          amount: amount,
+          paymentMethod: "CASH",
+          notes: "Pendaftaran awal (Sistem)",
+          paidAt: now,
+          createdAt: now,
+        },
+      });
+
+      await tx.membershipRenewal.create({
+        data: {
+          memberId: member.id,
+          paymentId: payment.id,
+          previousValidFrom: null,
+          previousValidUntil: null,
+          newValidFrom: now,
+          newValidUntil: validUntil,
+          membershipType: membershipType,
+          renewalType: "INITIAL",
+          createdAt: now,
+        },
+      });
+
+      return { newMember: member };
     });
 
     return NextResponse.json(
